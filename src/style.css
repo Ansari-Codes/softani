@@ -1,0 +1,153 @@
+@import url('https://fonts.googleapis.com/icon?family=Material+Icons');
+@import "tailwindcss";
+
+@theme {
+    /* =========================================
+        BRAND COLORS
+    ========================================= */
+
+    --color-primary: #59AFFF;
+    --color-primary-hover: #3798F5;
+    --color-primary-light: #DCEEFF;
+    --color-primary-dark: #2377C8;
+
+    --color-secondary: #EAF5FF;
+    --color-secondary-hover: #D8EBFF;
+
+    /* =========================================
+        BACKGROUNDS
+    ========================================= */
+
+    --color-background: #F5F9FD;
+    --color-surface: #FFFFFF;
+    --color-panel: #FFFFFF;
+    --color-canvas: #EAF2F9;
+
+    /* =========================================
+        TEXT
+    ========================================= */
+
+    --color-foreground: #182333;
+    --color-text: #25364A;
+    --color-muted: #7B8DA3;
+    --color-subtle: #A8B6C5;
+
+    /* =========================================
+        BORDERS
+    ========================================= */
+
+    --color-border: #DCE6F0;
+    --color-border-strong: #C5D5E5;
+
+    /* =========================================
+        STATES
+    ========================================= */
+
+    --color-success: #22C55E;
+    --color-warning: #F59E0B;
+    --color-danger: #EF4444;
+    --color-info: #3B82F6;
+
+    /* =========================================
+        DARK COLORS
+    ========================================= */
+
+    --color-dark: #111827;
+    --color-dark-surface: #1F2937;
+    --color-dark-panel: #273449;
+    --color-dark-border: #37465A;
+    --color-dark-text: #E5EDF6;
+
+    /* =========================================
+        TYPOGRAPHY
+    ========================================= */
+
+    --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+
+    /* =========================================
+        BORDER RADIUS
+    ========================================= */
+
+    --radius-panel: 0.75rem;
+    --radius-control: 0.5rem;
+    --radius-card: 1rem;
+
+    /* =========================================
+        SHADOWS
+    ========================================= */
+
+    --shadow-panel: 0 2px 10px rgb(30 70 120 / 5%);
+    --shadow-floating: 0 8px 30px rgb(30 70 120 / 12%);
+}
+
+/* =============================================
+    GLOBAL
+============================================= */
+
+:root {
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    color: #182333;
+    background: #F5F9FD;
+
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+}
+
+button,
+input,
+textarea,
+select {
+    font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+/* =============================================
+    SCROLLBAR
+============================================= */
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #C7D7E7;
+    border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #9DBBD8;
+}
+
+/* =============================================
+    SELECTION
+============================================= */
+
+::selection {
+    background: #B8DEFF;
+    color: #182333;
+}
