@@ -8,6 +8,7 @@ import type {
     ProjectMetadata,
     SceneCameraState
 } from '@/app/animator/types'
+import { clonePresets } from '@/funcs/preset.fun'
 import { computeMultiBounds } from '@/funcs/geometry.fun'
 import { getDirectChildren, getObjectParentId } from '@/funcs/hierarchy.fun'
 import {
@@ -410,7 +411,8 @@ export interface ArchiveAssetManifestEntry {
 export function buildProjectArchiveBytes(
     sequence: AnimationSequence,
     projectName = 'SoftAni Studio Project',
-    designerObjects?: DesignerObject[]
+    designerObjects?: DesignerObject[],
+    presets?: DesignerPreset[]
 ): Uint8Array {
     const nowIso = new Date().toISOString()
     const entries: ZipEntryInput[] = []
@@ -558,6 +560,8 @@ export function buildProjectArchiveBytes(
         defaultMode: 'animator'
     }
 
+    const cleanPresets = presets !== undefined ? clonePresets(presets) : undefined
+
     const projectManifest = {
         app: 'SoftAni',
         formatVersion: '3.0',
@@ -566,7 +570,8 @@ export function buildProjectArchiveBytes(
         activeClipId: sequence.activeClipId ?? normalizedClips[0]?.id ?? null,
         clips: clipIndex,
         assets: assetManifest,
-        designerObjects: cleanDesignerObjects
+        designerObjects: cleanDesignerObjects,
+        presets: cleanPresets
     }
 
     entries.push({
@@ -588,9 +593,10 @@ export function exportStudioProjectArchive(
     sequence: AnimationSequence,
     projectName = 'SoftAni Studio Project',
     filename = 'project.ffproj',
-    designerObjects?: DesignerObject[]
+    designerObjects?: DesignerObject[],
+    presets?: DesignerPreset[]
 ): Blob {
-    const zipBytes = buildProjectArchiveBytes(sequence, projectName, designerObjects)
+    const zipBytes = buildProjectArchiveBytes(sequence, projectName, designerObjects, presets)
     const copy = new Uint8Array(zipBytes.byteLength)
     copy.set(zipBytes)
     const blob = new Blob([copy], { type: 'application/zip' })

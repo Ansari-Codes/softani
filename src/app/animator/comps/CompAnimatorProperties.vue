@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { DesignerObject, PaintMode } from '@/app/designer/types'
+import type { DesignerObject, DesignerPreset } from '@/app/designer/types'
 import type {
     AnimationClip,
     CameraKeyframe,
@@ -9,9 +9,9 @@ import type {
     ProjectAsset,
     SceneCameraState
 } from '@/app/animator/types'
-import { THEME_SWATCHES } from '@/funcs/colors.fun'
 import { getMultiObjectPropertyState } from '@/funcs/animation.fun'
 import { getObjectParentId } from '@/funcs/hierarchy.fun'
+import CompAnimatorPresetsSection from './CompAnimatorPresetsSection.vue'
 import CompSceneProperties from './CompSceneProperties.vue'
 
 const props = withDefaults(defineProps<{
@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<{
     evaluatedCamera: SceneCameraState
     hasCameraKeyframeAtCurrentFrame: boolean
     activeCameraKeyframe: CameraKeyframe | null
+    presets: DesignerPreset[]
     width?: number
     collapsible?: boolean
     inspectorTab?: 'object' | 'scene'
@@ -39,6 +40,9 @@ const emit = defineEmits<{
     'update-interpolation': [mode: Interpolation]
     'add-keyframe': []
     'delete-keyframe': []
+    'apply-preset': [presetId: string]
+    'create-preset': [name: string, category: string]
+    'delete-preset': [presetId: string]
     'rename-clip': [name: string]
     'update-dimensions': [width: number, height: number]
     'update-background': [patch: Partial<AnimationClip['scene']['background']>]
@@ -69,37 +73,19 @@ function setTab(tab: 'object' | 'scene') {
 const openSections = ref({
     motion: true,
     transform: true,
-    appearance: true,
-    pivot: false,
+    presets: true,
     typography: true
 })
 
-function toggleSection(key: keyof typeof openSections.value) {
-    openSections.value[key] = !openSections.value[key]
+const showAddPresetForm = ref(false)
+
+function toggleAddPresetForm() {
+    openSections.value.presets = true
+    showAddPresetForm.value = !showAddPresetForm.value
 }
 
-const pivotPresets = [
-    { label: 'Top-Left', x: 0, y: 0 },
-    { label: 'Top-Center', x: 0.5, y: 0 },
-    { label: 'Top-Right', x: 1, y: 0 },
-    { label: 'Center-Left', x: 0, y: 0.5 },
-    { label: 'Center', x: 0.5, y: 0.5 },
-    { label: 'Center-Right', x: 1, y: 0.5 },
-    { label: 'Bottom-Left', x: 0, y: 1 },
-    { label: 'Bottom-Center', x: 0.5, y: 1 },
-    { label: 'Bottom-Right', x: 1, y: 1 }
-]
-
-const currentPivotX = computed(() =>
-    primaryObject.value?.pivotX !== undefined ? primaryObject.value.pivotX : 0.5
-)
-const currentPivotY = computed(() =>
-    primaryObject.value?.pivotY !== undefined ? primaryObject.value.pivotY : 0.5
-)
-
-function setPivotPreset(px: number, py: number) {
-    emit('update-property', 'pivotX', px)
-    emit('update-property', 'pivotY', py)
+function toggleSection(key: keyof typeof openSections.value) {
+    openSections.value[key] = !openSections.value[key]
 }
 
 const count = computed(() => props.selectedObjects.length)
@@ -135,20 +121,6 @@ const propScaleY = computed(() => getMultiObjectPropertyState(props.selectedObje
 const propRotation = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => Math.round(o.rotation)))
 const propOpacity = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => Math.round(o.opacity * 100) / 100))
 const propVisible = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => !o.hidden))
-const propFill = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => o.fill))
-const propFillMode = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => o.fillMode))
-const propStroke = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => o.stroke))
-const propStrokeMode = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => o.strokeMode))
-const propStrokeWidth = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => o.strokeWidth))
-const propRadius = computed(() => getMultiObjectPropertyState(props.selectedObjects, o => o.radius))
-
-function setFillMode(mode: PaintMode) {
-    emit('update-property', 'fillMode', mode)
-}
-
-function setStrokeMode(mode: PaintMode) {
-    emit('update-property', 'strokeMode', mode)
-}
 </script>
 
 <template>
@@ -480,194 +452,39 @@ function setStrokeMode(mode: PaintMode) {
                 </div>
             </div>
 
-            <!-- Appearance (Fill & Stroke - Collapsible) -->
+            <!-- Presets (Replaces Fill, Appearance & Pivot - Collapsible) -->
             <div class="p-2.5 space-y-2">
-                <button
-                    type="button"
-                    class="flex w-full items-center justify-between text-left"
-                    @click="toggleSection('appearance')"
-                >
-                    <span class="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                        <span class="material-icons text-xs">{{ openSections.appearance ? 'expand_more' : 'chevron_right' }}</span>
-                        <span>Appearance</span>
-                    </span>
-                </button>
-
-                <div v-show="openSections.appearance" class="space-y-2.5">
-
-                <!-- Fill -->
-                <div>
-                    <div class="flex items-center justify-between mb-1">
-                        <label class="text-[10px] text-muted">Fill</label>
-                        <div class="flex rounded bg-background p-0.5 border border-border text-[10px]">
-                            <button
-                                type="button"
-                                class="px-1.5 py-0.5 rounded"
-                                :class="propFillMode.value === 'none' ? 'bg-primary text-white' : 'text-muted'"
-                                @click="setFillMode('none')"
-                            >
-                                None
-                            </button>
-                            <button
-                                type="button"
-                                class="px-1.5 py-0.5 rounded"
-                                :class="propFillMode.value === 'solid' ? 'bg-primary text-white' : 'text-muted'"
-                                @click="setFillMode('solid')"
-                            >
-                                Solid
-                            </button>
-                            <button
-                                type="button"
-                                class="px-1.5 py-0.5 rounded"
-                                :class="propFillMode.value === 'gradient' ? 'bg-primary text-white' : 'text-muted'"
-                                @click="setFillMode('gradient')"
-                            >
-                                Grad
-                            </button>
-                        </div>
-                    </div>
-
-                    <div v-if="propFillMode.value === 'solid' || propFillMode.isMixed" class="flex items-center gap-2">
-                        <input
-                            type="color"
-                            :value="propFill.isMixed ? '#59AFFF' : (propFill.value || '#000000')"
-                            class="size-7 rounded cursor-pointer border border-border p-0"
-                            @input="emit('update-property', 'fill', ($event.target as HTMLInputElement).value)"
-                        />
-                        <input
-                            type="text"
-                            :value="propFill.isMixed ? '' : propFill.value"
-                            :placeholder="propFill.isMixed ? 'Mixed Colors' : '#59AFFF'"
-                            class="flex-1 rounded border border-border bg-background px-2 py-1 font-mono text-xs uppercase"
-                            @change="emit('update-property', 'fill', ($event.target as HTMLInputElement).value)"
-                        />
-                    </div>
-
-                    <!-- Swatches -->
-                    <div v-if="propFillMode.value === 'solid' || propFillMode.isMixed" class="mt-2 flex flex-wrap gap-1">
-                        <button
-                            v-for="swatch in THEME_SWATCHES.slice(0, 10)"
-                            :key="swatch.name"
-                            type="button"
-                            class="size-4 rounded-full border border-black/10 transition-transform hover:scale-125"
-                            :style="{ backgroundColor: swatch.color }"
-                            :title="swatch.name"
-                            @click="emit('update-property', 'fill', swatch.color)"
-                        />
-                    </div>
+                <div class="flex items-center justify-between">
+                    <button
+                        type="button"
+                        class="flex flex-1 items-center gap-1 text-left"
+                        @click="toggleSection('presets')"
+                    >
+                        <span class="material-icons text-xs text-muted">{{ openSections.presets ? 'expand_more' : 'chevron_right' }}</span>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-muted">Presets</span>
+                        <span class="font-mono text-[10px] text-muted">({{ presets.length }})</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="flex size-5 items-center justify-center rounded text-muted hover:bg-secondary hover:text-primary transition-colors"
+                        title="Add Preset"
+                        data-action="header-add-preset"
+                        @click="toggleAddPresetForm"
+                    >
+                        <span class="material-icons text-sm">add</span>
+                    </button>
                 </div>
 
-                <!-- Stroke -->
-                <div>
-                    <div class="flex items-center justify-between mb-1">
-                        <label class="text-[10px] text-muted">Stroke</label>
-                        <div class="flex rounded bg-background p-0.5 border border-border text-[10px]">
-                            <button
-                                type="button"
-                                class="px-1.5 py-0.5 rounded"
-                                :class="propStrokeMode.value === 'none' ? 'bg-primary text-white' : 'text-muted'"
-                                @click="setStrokeMode('none')"
-                            >
-                                None
-                            </button>
-                            <button
-                                type="button"
-                                class="px-1.5 py-0.5 rounded"
-                                :class="propStrokeMode.value === 'solid' ? 'bg-primary text-white' : 'text-muted'"
-                                @click="setStrokeMode('solid')"
-                            >
-                                Solid
-                            </button>
-                        </div>
-                    </div>
-
-                    <div v-if="propStrokeMode.value !== 'none'" class="space-y-2">
-                        <div class="flex items-center gap-2">
-                            <input
-                                type="color"
-                                :value="propStroke.isMixed ? '#2377C8' : (propStroke.value || '#000000')"
-                                class="size-7 rounded cursor-pointer border border-border p-0"
-                                @input="emit('update-property', 'stroke', ($event.target as HTMLInputElement).value)"
-                            />
-                            <input
-                                type="number"
-                                :value="propStrokeWidth.isMixed ? '' : propStrokeWidth.value"
-                                :placeholder="propStrokeWidth.isMixed ? 'Mixed' : '2'"
-                                min="0"
-                                max="50"
-                                class="w-16 rounded border border-border bg-background px-2 py-1 font-mono text-xs"
-                                @change="emit('update-property', 'strokeWidth', Number(($event.target as HTMLInputElement).value))"
-                            />
-                            <span class="text-xs text-muted">px</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Corner Radius (if rects in selection) -->
-                <div v-if="count === 1 && primaryObject?.kind === 'rect'">
-                    <label class="text-[10px] text-muted">Corner Radius</label>
-                    <input
-                        type="number"
-                        :value="propRadius.value || 0"
-                        min="0"
-                        class="mt-0.5 w-full rounded border border-border bg-background px-2 py-1 font-mono text-xs"
-                        @change="emit('update-property', 'radius', Number(($event.target as HTMLInputElement).value))"
+                <div v-show="openSections.presets">
+                    <CompAnimatorPresetsSection
+                        v-model:show-add-form="showAddPresetForm"
+                        :presets="presets"
+                        :selected-objects="selectedObjects"
+                        :current-frame="currentFrame"
+                        @apply-preset="emit('apply-preset', $event)"
+                        @create-preset="(name, category) => emit('create-preset', name, category)"
+                        @delete-preset="emit('delete-preset', $event)"
                     />
-                </div>
-                </div>
-            </div>
-
-            <!-- Pivot Point (Collapsible) -->
-            <div v-if="count === 1 && primaryObject" class="p-2.5 space-y-2">
-                <button
-                    type="button"
-                    class="flex w-full items-center justify-between text-left"
-                    @click="toggleSection('pivot')"
-                >
-                    <span class="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                        <span class="material-icons text-xs">{{ openSections.pivot ? 'expand_more' : 'chevron_right' }}</span>
-                        <span>Pivot / Joint Origin</span>
-                    </span>
-                    <span class="text-[10px] font-mono text-muted">
-                        {{ Math.round(currentPivotX * 100) }}%, {{ Math.round(currentPivotY * 100) }}%
-                    </span>
-                </button>
-                <div v-show="openSections.pivot" class="flex items-center gap-3">
-                    <div class="grid grid-cols-3 gap-1 size-14 p-1 rounded border border-border bg-background shrink-0">
-                        <button
-                            v-for="p in pivotPresets"
-                            :key="p.label"
-                            type="button"
-                            class="size-3 rounded-xs transition-colors"
-                            :class="Math.abs(currentPivotX - p.x) < 0.05 && Math.abs(currentPivotY - p.y) < 0.05
-                                ? 'bg-primary ring-1 ring-primary'
-                                : 'bg-border-strong hover:bg-primary/50'"
-                            :title="p.label"
-                            @click="setPivotPreset(p.x, p.y)"
-                        />
-                    </div>
-                    <div class="grid grid-cols-2 gap-1.5 flex-1">
-                        <div>
-                            <label class="text-[10px] text-muted">Pivot X</label>
-                            <input
-                                type="number"
-                                step="0.1"
-                                :value="Math.round(currentPivotX * 100) / 100"
-                                class="mt-0.5 w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
-                                @change="emit('update-property', 'pivotX', Number(($event.target as HTMLInputElement).value))"
-                            />
-                        </div>
-                        <div>
-                            <label class="text-[10px] text-muted">Pivot Y</label>
-                            <input
-                                type="number"
-                                step="0.1"
-                                :value="Math.round(currentPivotY * 100) / 100"
-                                class="mt-0.5 w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
-                                @change="emit('update-property', 'pivotY', Number(($event.target as HTMLInputElement).value))"
-                            />
-                        </div>
-                    </div>
                 </div>
             </div>
 

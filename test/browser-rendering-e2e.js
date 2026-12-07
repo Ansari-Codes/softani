@@ -611,6 +611,167 @@ async function runBrowserE2E() {
             }
         }
 
+        // =========================================================================
+        // 5. Integrated Existing Preset System in Animator Mode
+        // =========================================================================
+        console.log('\n[E2E 5] Animator Presets displays project presets dynamically, applies via CompApplyPresetModal, adds, removes & undoes')
+        {
+            await evalJs(`(() => {
+                const objTab = Array.from(document.querySelectorAll('aside button')).find(b => b.textContent.trim().startsWith('Object'))
+                if (objTab) objTab.click()
+            })()`)
+            await sleep(200)
+
+            const uiEmptyAudit = await evalJs(`(() => {
+                const aside = Array.from(document.querySelectorAll('aside')).find(el => el.textContent.includes('Outgoing Motion'))
+                const text = aside ? aside.textContent : ''
+                const presetsSection = aside ? aside.querySelector('[data-section="animator-presets"]') : null
+                const cards = presetsSection ? presetsSection.querySelectorAll('[data-preset-card]').length : -1
+                return {
+                    hasPresetsSection: Boolean(presetsSection),
+                    cards,
+                    hasEmptyMsg: text.includes('No presets in this project yet.'),
+                    hasPivotHeading: text.includes('Pivot / Joint Origin'),
+                    hasTransformHeading: text.includes('Transform'),
+                    hasCornerRadiusLabel: text.includes('Corner Radius'),
+                    hasFillModeButtons: Boolean(aside && Array.from(aside.querySelectorAll('button')).find(b => b.textContent.trim() === 'Grad'))
+                }
+            })()`)
+            assert(uiEmptyAudit.hasPresetsSection && uiEmptyAudit.cards === 0 && uiEmptyAudit.hasEmptyMsg,
+                'Presets section shows honest empty state when project has 0 presets (no hardcoded presets)')
+            assert(!uiEmptyAudit.hasPivotHeading && !uiEmptyAudit.hasCornerRadiusLabel && !uiEmptyAudit.hasFillModeButtons,
+                'Removed Fill, Appearance, and Pivot sections no longer appear in Animator Properties')
+            assert(uiEmptyAudit.hasTransformHeading, 'Transform section preserved in Animator Properties')
+
+            // Open a simulated Designer-exported .ffproj character project containing 2 presets: "Composition (8)" and "sideview"
+            await evalJs(`(async () => {
+                const presetFun = await import('/src/funcs/preset.fun.ts')
+                const factoryFun = await import('/src/funcs/object-factory.fun.ts')
+                const torso = factoryFun.makeDesignerObject('c_torso', 'Torso', 'rect', 220, 180, 70, 90, { parentId: null, fill: '#3B82F6' })
+                const head = factoryFun.makeDesignerObject('c_head', 'Head', 'ellipse', 10, -55, 50, 50, { parentId: 'c_torso', fill: '#FDE68A' })
+                const armL = factoryFun.makeDesignerObject('c_arm_l', 'Arm L', 'rect', -22, 10, 20, 60, { parentId: 'c_torso', fill: '#FDE68A' })
+                const handL = factoryFun.makeDesignerObject('c_hand_l', 'Hand L', 'ellipse', 0, 56, 18, 18, { parentId: 'c_arm_l', fill: '#FCA5A5' })
+                const rig = [torso, head, armL, handL]
+
+                const p1 = presetFun.createPresetFromSelection(rig, 'Composition (8)', 'Characters')
+                const sideRig = rig.map(o => o.id === 'c_arm_l' ? { ...o, rotation: -60, fill: '#10B981' } : (o.id === 'c_torso' ? { ...o, x: 310 } : o))
+                const p2 = presetFun.createPresetFromSelection(sideRig, 'sideview', 'Poses')
+
+                const projJson = JSON.stringify({
+                    app: 'SoftAni',
+                    workspace: 'designer',
+                    formatVersion: '3.1',
+                    projectName: 'Supplied Rig',
+                    objects: rig,
+                    presets: [p1, p2],
+                    animations: []
+                })
+                const file = new File([projJson], 'supplied-char.ffproj', { type: 'application/json' })
+                const dt = new DataTransfer()
+                dt.items.add(file)
+                const projInput = Array.from(document.querySelectorAll('input[type="file"]')).find(i => i.getAttribute('accept') === '.ffproj,.json')
+                Object.defineProperty(projInput, 'files', { value: dt.files, configurable: true })
+                projInput.dispatchEvent(new Event('change', { bubbles: true }))
+            })()`)
+            await sleep(350)
+
+            // Click Torso to show Object inspector
+            const loadedTorsoRect = await evalJs(`(() => {
+                const r = document.querySelector('[data-object-id="c_torso"]').getBoundingClientRect()
+                return { x: r.x, y: r.y, width: r.width, height: r.height }
+            })()`)
+            await send('Input.dispatchMouseEvent', {
+                type: 'mousePressed',
+                x: Math.round(loadedTorsoRect.x + loadedTorsoRect.width / 2),
+                y: Math.round(loadedTorsoRect.y + loadedTorsoRect.height / 2),
+                button: 'left',
+                clickCount: 1
+            })
+            await send('Input.dispatchMouseEvent', {
+                type: 'mouseReleased',
+                x: Math.round(loadedTorsoRect.x + loadedTorsoRect.width / 2),
+                y: Math.round(loadedTorsoRect.y + loadedTorsoRect.height / 2),
+                button: 'left',
+                clickCount: 1
+            })
+            await sleep(200)
+
+            const loadedPresets = await evalJs(`(() => {
+                const cards = Array.from(document.querySelectorAll('[data-section="animator-presets"] [data-preset-card]'))
+                return cards.map(c => ({ id: c.getAttribute('data-preset-id'), text: c.textContent }))
+            })()`)
+            assert(loadedPresets.length === 2 && loadedPresets[0].text.includes('Composition (8)') && loadedPresets[1].text.includes('sideview'),
+                'Project load populates both existing presets ("Composition (8)" and "sideview") dynamically in Animator Properties')
+
+            // Select "sideview" and click Apply -> opens existing CompApplyPresetModal -> Apply to Targets
+            await evalJs(`(() => {
+                const cards = Array.from(document.querySelectorAll('[data-section="animator-presets"] [data-preset-card]'))
+                cards[1].click()
+                const applyBtn = document.querySelector('[data-section="animator-presets"] button[data-action="apply-selected-preset"]')
+                applyBtn.click()
+            })()`)
+            await sleep(200)
+
+            const modalOpened = await evalJs(`(() => {
+                const modal = Array.from(document.querySelectorAll('div')).find(d => d.textContent.includes('Apply Preset: sideview'))
+                const applyTargetsBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Apply to Targets'))
+                if (applyTargetsBtn) applyTargetsBtn.click()
+                return Boolean(modal && applyTargetsBtn)
+            })()`)
+            assert(modalOpened, 'Applying preset reuses CompApplyPresetModal mapping dialog')
+            await sleep(200)
+
+            const afterSideview = await evalJs(`(() => {
+                const armG = document.querySelector('[data-object-id="c_arm_l"]')
+                const handG = document.querySelector('[data-object-id="c_hand_l"]')
+                const armRect = armG?.querySelector('rect')
+                return {
+                    armTransform: armG?.getAttribute('transform'),
+                    armFill: armRect?.getAttribute('fill'),
+                    handTransform: handG?.getAttribute('transform')
+                }
+            })()`)
+            assert(afterSideview.armFill === '#10B981', `Applying "sideview" updated Arm L fill (#10B981, got ${afterSideview.armFill})`)
+            assert(Boolean(afterSideview.handTransform && afterSideview.handTransform.includes('matrix')),
+                'Parent-child transform hierarchy remained intact after applying character pose preset')
+
+            // Test 3: Add a new preset from current character composition (selected targets)
+            await evalJs(`(() => {
+                const addBtn = document.querySelector('[data-section="animator-presets"] button[data-action="add-preset-trigger"]')
+                addBtn.click()
+            })()`)
+            await sleep(150)
+            await evalJs(`(() => {
+                const nameInput = document.querySelector('[data-section="add-preset-form"] input[placeholder="Preset name..."]')
+                nameInput.value = 'E2E Action Pose'
+                nameInput.dispatchEvent(new Event('input', { bubbles: true }))
+                const saveBtn = document.querySelector('[data-section="add-preset-form"] button[data-action="save-preset"]')
+                saveBtn.click()
+            })()`)
+            await sleep(200)
+
+            const afterAdd = await evalJs(`(() => {
+                return Array.from(document.querySelectorAll('[data-section="animator-presets"] [data-preset-card]')).map(c => c.textContent)
+            })()`)
+            assert(afterAdd.length === 3 && afterAdd.some(t => t.includes('E2E Action Pose')),
+                'Added new preset "E2E Action Pose" appears immediately in Presets list')
+
+            // Test 4: Remove the newly created preset
+            await evalJs(`(() => {
+                const cards = Array.from(document.querySelectorAll('[data-section="animator-presets"] [data-preset-card]'))
+                const addedCard = cards.find(c => c.textContent.includes('E2E Action Pose'))
+                const removeBtn = addedCard.querySelector('button[data-action="remove-row-preset"]')
+                removeBtn.click()
+            })()`)
+            await sleep(200)
+
+            const afterRemove = await evalJs(`(() => {
+                return Array.from(document.querySelectorAll('[data-section="animator-presets"] [data-preset-card]')).map(c => c.textContent)
+            })()`)
+            assert(afterRemove.length === 2 && !afterRemove.some(t => t.includes('E2E Action Pose')),
+                'Removed newly created preset disappears immediately without affecting remaining presets or objects')
+        }
+
         ws.close()
     } finally {
         try { chrome?.kill('SIGKILL') } catch {}

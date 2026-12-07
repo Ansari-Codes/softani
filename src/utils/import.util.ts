@@ -382,6 +382,14 @@ export async function parseProjectArchive(buffer: ArrayBuffer | Uint8Array): Pro
         ? validateObjectsArray(projectData.designerObjects, assets)
         : undefined
 
+    const presets = Array.isArray(projectData.presets)
+        ? clonePresets(
+            (projectData.presets as DesignerPreset[]).filter(
+                p => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.elements)
+            )
+        )
+        : undefined
+
     return {
         projectName: typeof projectData.projectName === 'string' ? projectData.projectName : metadata?.projectName,
         formatVersion: typeof projectData.formatVersion === 'string' ? projectData.formatVersion : '3.0',
@@ -396,6 +404,7 @@ export async function parseProjectArchive(buffer: ArrayBuffer | Uint8Array): Pro
         },
         sequence,
         designerObjects,
+        presets,
         metadata
     }
 }
@@ -443,10 +452,18 @@ export async function parseProjectJson(file: File): Promise<ParsedProjectResult>
             throw new Error('Project file does not contain valid scenes.')
         }
         const activeClip = clips.find(c => c.id === seqRaw.activeClipId) ?? clips[0]
+        const presets = Array.isArray(raw.presets)
+            ? clonePresets(
+                (raw.presets as DesignerPreset[]).filter(
+                    p => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.elements)
+                )
+            )
+            : undefined
         return {
             projectName: typeof raw.projectName === 'string' ? raw.projectName : undefined,
             formatVersion: typeof raw.formatVersion === 'string' ? raw.formatVersion : '3.0',
             objects: activeClip.scene.objects,
+            presets,
             animations: activeClip.scene.animation.tracks,
             animationSettings: {
                 fps: activeClip.fps,

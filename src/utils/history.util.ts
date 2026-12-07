@@ -263,6 +263,7 @@ export interface StudioHistoryRecord {
     selectedIds: string[]
     currentFrame: number
     description: string
+    presets?: DesignerPreset[]
 }
 
 /**
@@ -289,14 +290,16 @@ export class StudioHistoryManager {
         activeClipId: string | null,
         selectedIds: string[],
         currentFrame: number,
-        description = 'Action'
+        description = 'Action',
+        presets?: DesignerPreset[]
     ): void {
         this.past.push({
             clips: this.cloneClips(clips),
             activeClipId,
             selectedIds: [...selectedIds],
             currentFrame,
-            description
+            description,
+            presets: presets ? clonePresets(presets) : undefined
         })
 
         if (this.past.length > this.maxHistory) {
@@ -318,7 +321,8 @@ export class StudioHistoryManager {
         currentClips: AnimationClip[],
         currentActiveClipId: string | null,
         currentSelectedIds: string[],
-        currentFrame: number
+        currentFrame: number,
+        currentPresets?: DesignerPreset[]
     ): StudioHistoryRecord | null {
         if (!this.canUndo()) return null
 
@@ -329,7 +333,8 @@ export class StudioHistoryManager {
             activeClipId: currentActiveClipId,
             selectedIds: [...currentSelectedIds],
             currentFrame,
-            description: previous.description
+            description: previous.description,
+            presets: currentPresets ? clonePresets(currentPresets) : undefined
         })
 
         return {
@@ -337,7 +342,8 @@ export class StudioHistoryManager {
             activeClipId: previous.activeClipId,
             selectedIds: [...previous.selectedIds],
             currentFrame: previous.currentFrame,
-            description: previous.description
+            description: previous.description,
+            presets: previous.presets ? clonePresets(previous.presets) : undefined
         }
     }
 
@@ -345,7 +351,8 @@ export class StudioHistoryManager {
         currentClips: AnimationClip[],
         currentActiveClipId: string | null,
         currentSelectedIds: string[],
-        currentFrame: number
+        currentFrame: number,
+        currentPresets?: DesignerPreset[]
     ): StudioHistoryRecord | null {
         if (!this.canRedo()) return null
 
@@ -356,7 +363,8 @@ export class StudioHistoryManager {
             activeClipId: currentActiveClipId,
             selectedIds: [...currentSelectedIds],
             currentFrame,
-            description: next.description
+            description: next.description,
+            presets: currentPresets ? clonePresets(currentPresets) : undefined
         })
 
         return {
@@ -364,7 +372,8 @@ export class StudioHistoryManager {
             activeClipId: next.activeClipId,
             selectedIds: [...next.selectedIds],
             currentFrame: next.currentFrame,
-            description: next.description
+            description: next.description,
+            presets: next.presets ? clonePresets(next.presets) : undefined
         }
     }
 

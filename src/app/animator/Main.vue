@@ -10,6 +10,7 @@ import CompAnimationExportModal, { type AnimationExportOptions } from './comps/C
 import CompAnimatorShortcutsModal from './comps/CompAnimatorShortcutsModal.vue'
 import CompContextMenu, { type ContextMenuItem } from '@/comps/CompContextMenu.vue'
 import CompAddObjectDialog from '@/app/designer/comps/CompAddObjectDialog.vue'
+import CompApplyPresetModal from '@/app/designer/comps/CompApplyPresetModal.vue'
 import CompCanvas, { type OnionSkinLayer } from '@/app/designer/comps/CompCanvas.vue'
 import CompObjectTree from '@/app/designer/comps/CompObjectTree.vue'
 
@@ -18,6 +19,7 @@ import type {
     AnchorType,
     BoundingBox,
     DesignerObject,
+    DesignerPreset,
     DraftPath,
     Interaction,
     PathAnchor,
@@ -40,6 +42,13 @@ import type {
     SceneCameraState,
     TimelineFilterMode
 } from './types'
+
+import {
+    applyPresetWithMapping,
+    clonePresets,
+    createPresetFromSelection,
+    instantiatePresetAsNewObjects
+} from '@/funcs/preset.fun'
 
 import {
     applyStateToObject,
@@ -161,6 +170,11 @@ watch(uiPrefs, val => {
     }
 }, { deep: true })
 
+// --- Project Presets (Existing DesignerPreset system integrated into Animator) ---
+const presets = ref<DesignerPreset[]>([])
+const isApplyPresetModalOpen = ref(false)
+const activePresetForApply = ref<DesignerPreset | null>(null)
+
 const inspectorTab = ref<'object' | 'scene'>('object')
 
 // --- Independent Animator Sequence State (Single Source of Truth) ---
@@ -263,7 +277,8 @@ function pushHistory(description = 'Edit') {
         sequence.value.activeClipId,
         selectedIds.value,
         currentFrame.value,
-        description
+        description,
+        clonePresets(presets.value)
     )
     syncHistoryState()
 }
@@ -2038,6 +2053,112 @@ function updateObjectInScene(objectId: string, updates: Partial<DesignerObject>)
     applyObjectPropertyUpdates([objectId], updates)
 }
 
+// --- Project Presets Workflow (Reuses DesignerPreset & preset.fun.ts) ---
+function handleCreatePreset(name: string, category: string) {
+    if (selectedObjects.value.length === 0) {
+        showNotice('Select one or more objects first to create a preset')
+        return
+    }
+    pushHistory(`Create Preset "${name}"`)
+    const created = createPresetFromSelection(selectedObjects.value, name, category)
+    presets.value = [...presets.value, created]
+    showNotice(`Saved preset "${created.name}" (${created.elements.length} element${created.elements.length === 1 ? '' : 's'})`)
+}
+
+function handleOpenApplyPreset(presetId: string) {
+    const preset = presets.value.find(p => p.id === presetId)
+    if (!preset) return
+    activePresetForApply.value = preset
+    isApplyPresetModalOpen.value = true
+}
+
+function handleConfirmApplyPreset(
+    presetId: string,
+    mapping: Record<string, string>,
+    options: { applyTransform: boolean; applyStyle: boolean }
+) {
+    const preset = presets.value.find(p => p.id === presetId) ?? activePresetForApply.value
+    if (!preset) return
+
+    const res = applyPresetWithMapping(evaluatedObjects.value, preset, mapping, options)
+    if (res.appliedIds.length === 0) {
+        showNotice(res.errors[0] || 'No matching targets selected')
+        return
+    }
+
+    pushHistory(`Apply Preset "${preset.name}"`)
+
+    const batch = new Map<string, Partial<DesignerObject>>()
+    for (const targetId of res.appliedIds) {
+        const updated = res.objects.find(o => o.id === targetId)
+        if (!updated) continue
+        const patch: Partial<DesignerObject> = {}
+        if (options.applyTransform) {
+            patch.x = updated.x
+            patch.y = updated.y
+            patch.width = updated.width
+            patch.height = updated.height
+            patch.rotation = updated.rotation
+            patch.scaleX = updated.scaleX
+            patch.scaleY = updated.scaleY
+            patch.pivotX = updated.pivotX
+            patch.pivotY = updated.pivotY
+            patch.hidden = updated.hidden
+        }
+        if (options.applyStyle) {
+            patch.opacity = updated.opacity
+            patch.fillMode = updated.fillMode
+            patch.fill = updated.fill
+            patch.gradientAngle = updated.gradientAngle
+            patch.gradientStops = updated.gradientStops
+            patch.strokeMode = updated.strokeMode
+            patch.stroke = updated.stroke
+            patch.strokeWidth = updated.strokeWidth
+            patch.strokeOpacity = updated.strokeOpacity
+            patch.strokeDash = updated.strokeDash
+            patch.strokeLinecap = updated.strokeLinecap
+            patch.strokeLinejoin = updated.strokeLinejoin
+            patch.radius = updated.radius
+            if (updated.kind === 'text') {
+                patch.text = updated.text
+                patch.fontSize = updated.fontSize
+                patch.fontFamily = updated.fontFamily
+                patch.fontWeight = updated.fontWeight
+                patch.textAlign = updated.textAlign
+            }
+        }
+        batch.set(targetId, patch)
+    }
+
+    applyBatchObjectPropertyUpdates(batch)
+    selectedIds.value = res.appliedIds
+    isApplyPresetModalOpen.value = false
+    activePresetForApply.value = null
+    showNotice(`Applied preset "${preset.name}" to ${res.appliedIds.length} object(s)`)
+}
+
+function handleInsertPreset(presetId: string) {
+    const preset = presets.value.find(p => p.id === presetId) ?? activePresetForApply.value
+    if (!preset) return
+    const inserted = instantiatePresetAsNewObjects(preset, getSceneInsertCenter())
+    if (inserted.length === 0) return
+    isApplyPresetModalOpen.value = false
+    activePresetForApply.value = null
+    insertObjectsIntoActiveScene(inserted, `Insert Preset "${preset.name}"`)
+}
+
+function handleDeletePreset(presetId: string) {
+    const target = presets.value.find(p => p.id === presetId)
+    if (!target) return
+    pushHistory(`Remove Preset "${target.name}"`)
+    presets.value = presets.value.filter(p => p.id !== presetId)
+    if (activePresetForApply.value?.id === presetId) {
+        isApplyPresetModalOpen.value = false
+        activePresetForApply.value = null
+    }
+    showNotice(`Removed preset "${target.name}"`)
+}
+
 // --- Canvas Interactions ---
 function handleCanvasPointerDown(event: PointerEvent) {
     const target = event.target as HTMLElement | SVGElement | null
@@ -2450,7 +2571,8 @@ function handleCanvasPointerUp() {
             sequence.value.activeClipId,
             selectedIds.value,
             currentFrame.value,
-            'Canvas Transform'
+            'Canvas Transform',
+            clonePresets(presets.value)
         )
         syncHistoryState()
     }
@@ -3035,7 +3157,8 @@ function handleUndo() {
         sequence.value.clips,
         sequence.value.activeClipId,
         selectedIds.value,
-        currentFrame.value
+        currentFrame.value,
+        clonePresets(presets.value)
     )
     if (!record) return
 
@@ -3044,6 +3167,9 @@ function handleUndo() {
         ...sequence.value,
         clips: record.clips,
         activeClipId: record.activeClipId
+    }
+    if (record.presets !== undefined) {
+        presets.value = clonePresets(record.presets)
     }
     selectedIds.value = record.selectedIds
     selectedKeyframeId.value = null
@@ -3059,7 +3185,8 @@ function handleRedo() {
         sequence.value.clips,
         sequence.value.activeClipId,
         selectedIds.value,
-        currentFrame.value
+        currentFrame.value,
+        clonePresets(presets.value)
     )
     if (!record) return
 
@@ -3068,6 +3195,9 @@ function handleRedo() {
         ...sequence.value,
         clips: record.clips,
         activeClipId: record.activeClipId
+    }
+    if (record.presets !== undefined) {
+        presets.value = clonePresets(record.presets)
     }
     selectedIds.value = record.selectedIds
     selectedKeyframeId.value = null
@@ -3082,6 +3212,7 @@ function handleNewProject() {
     stopAnyPlayback()
     projectName.value = 'Untitled Animation Studio'
     sequence.value = createDefaultSequence()
+    presets.value = []
     const firstClip = sequence.value.clips[0]
     unkeyedOverrides.value.clear()
     selectedIds.value = []
@@ -3098,7 +3229,7 @@ function handleNewProject() {
 
 function handleSaveProject() {
     const filename = `${projectName.value.toLowerCase().replace(/\s+/g, '_') || 'softani_project'}.ffproj`
-    exportStudioProjectArchive(sequence.value, projectName.value, filename)
+    exportStudioProjectArchive(sequence.value, projectName.value, filename, undefined, presets.value)
     showNotice('Project archive (.ffproj) saved')
 }
 
@@ -3117,6 +3248,7 @@ async function handleProjectFileSelect(event: Event) {
         pushHistory('Open Project')
 
         if (parsed.projectName) projectName.value = parsed.projectName
+        presets.value = parsed.presets ? clonePresets(parsed.presets) : []
 
         if (parsed.sequence && parsed.sequence.clips.length > 0) {
             sequence.value = parsed.sequence
@@ -3409,6 +3541,7 @@ const canUnparentSelection = computed(() =>
                         :evaluated-camera="evaluatedCamera"
                         :has-camera-keyframe-at-current-frame="hasCameraKeyframeAtCurrentFrame"
                         :active-camera-keyframe="activeCameraKeyframe"
+                        :presets="presets"
                         :width="uiPrefs.rightPanelWidth"
                         collapsible
                         @collapse="uiPrefs.showRightPanel = false"
@@ -3416,6 +3549,9 @@ const canUnparentSelection = computed(() =>
                         @update-interpolation="updateKeyframeInterpolation"
                         @add-keyframe="addOrUpdateKeyframe()"
                         @delete-keyframe="deleteKeyframe()"
+                        @apply-preset="handleOpenApplyPreset"
+                        @create-preset="handleCreatePreset"
+                        @delete-preset="handleDeletePreset"
                         @rename-clip="handleRenameClip(activeClip.id, $event)"
                         @update-dimensions="handleUpdateDimensions"
                         @update-background="handleUpdateBackground"
@@ -3529,6 +3665,15 @@ const canUnparentSelection = computed(() =>
             @import-svg="svgFileInput?.click()"
             @import-image="imageObjectFileInput?.click()"
             @import-ffobj="ffobjFileInput?.click()"
+        />
+
+        <CompApplyPresetModal
+            v-model="isApplyPresetModalOpen"
+            :preset="activePresetForApply"
+            :all-objects="evaluatedObjects"
+            :selected-objects="selectedObjects"
+            @apply="handleConfirmApplyPreset"
+            @insert-new="handleInsertPreset"
         />
 
         <CompAnimationSettingsModal

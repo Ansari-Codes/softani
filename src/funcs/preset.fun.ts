@@ -6,7 +6,7 @@ import type {
     PresetPropertySnapshot
 } from '@/app/designer/types'
 import { cloneDesignerObject, generateUniqueId } from './object-factory.fun'
-import { getObjectParentId } from './hierarchy.fun'
+import { computeWorldBounds, getObjectParentId } from './hierarchy.fun'
 
 function deepCloneSnapshot(state: PresetPropertySnapshot): PresetPropertySnapshot {
     return {
@@ -434,4 +434,43 @@ export function instantiatePresetAsNewObjects(
             imageData: snap.imageData
         }
     })
+}
+
+/**
+ * Reconstructs temporary synthetic objects and a bounding viewBox for rendering
+ * a live mini SVG preview of a DesignerPreset.
+ */
+export function buildPresetPreviewData(preset: DesignerPreset): {
+    viewBox: string
+    objects: DesignerObject[]
+} {
+    const objs: DesignerObject[] = preset.elements.map(el => ({
+        id: `${preset.id}_${el.slotId}`,
+        name: el.slotName,
+        kind: el.kind,
+        locked: false,
+        ...deepCloneSnapshot(el.state),
+        parentId: el.parentSlotId ? `${preset.id}_${el.parentSlotId}` : null,
+        groupId: null
+    }))
+
+    const visible = objs.filter(o => o.kind !== 'group' && !o.hidden)
+    const basis = visible.length > 0 ? visible : objs
+    if (basis.length === 0) {
+        return { viewBox: '0 0 100 100', objects: [] }
+    }
+
+    const bounds = basis.map(o => computeWorldBounds(o, objs))
+    const left = Math.min(...bounds.map(b => b.x))
+    const top = Math.min(...bounds.map(b => b.y))
+    const right = Math.max(...bounds.map(b => b.x + b.width))
+    const bottom = Math.max(...bounds.map(b => b.y + b.height))
+    const w = Math.max(10, right - left)
+    const h = Math.max(10, bottom - top)
+    const pad = Math.max(w, h) * 0.14
+
+    return {
+        viewBox: `${left - pad} ${top - pad} ${w + pad * 2} ${h + pad * 2}`,
+        objects: objs
+    }
 }
